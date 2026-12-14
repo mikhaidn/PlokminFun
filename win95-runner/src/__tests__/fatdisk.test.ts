@@ -12,12 +12,14 @@ describe('fat16Layout', () => {
   it('matches what DOS format picks for the 504 MB Win95 disk', () => {
     expect(fat16Layout(1024)).toEqual({
       totalSectors: 1024 * 16 * 63,
-      partitionSectors: 1024 * 16 * 63 - 63,
+      biosCylinders: 1023,
+      // Ends on the last cylinder the BIOS reports, as DOS fdisk would
+      partitionSectors: 1023 * 16 * 63 - 63,
       sectorsPerCluster: 16, // 8 KB clusters for 256–512 MB
       reservedSectors: 1,
       rootEntries: 512,
       fatSectors: 252,
-      clusters: 64474,
+      clusters: 64411,
     });
   });
 
@@ -53,9 +55,11 @@ describe('createWin95Disk', () => {
     expect(view.getUint32(e + 12, true)).toBe(layout.partitionSectors);
     // start CHS 0/1/1
     expect([disk[e + 1], disk[e + 2], disk[e + 3]]).toEqual([1, 1, 0]);
-    // end CHS: last cylinder, head 15, sector 63 — v86 derives 16×63 geometry from this
+    // end CHS: head 15, sector 63 (v86 derives 16×63 geometry from this) on the last
+    // cylinder the BIOS reports, which is one short of the disk's real last cylinder
     const endCyl = disk[e + 7] | ((disk[e + 6] & 0xc0) << 2);
-    expect([disk[e + 5], disk[e + 6] & 0x3f, endCyl]).toEqual([15, 63, CYL - 1]);
+    expect([disk[e + 5], disk[e + 6] & 0x3f, endCyl]).toEqual([15, 63, CYL - 2]);
+    expect(PARTITION_START + layout.partitionSectors).toBe((CYL - 1) * HEADS * SECTORS_PER_TRACK);
     // other entries empty
     expect(disk.subarray(e + 16, 510).every((b) => b === 0)).toBe(true);
   });
