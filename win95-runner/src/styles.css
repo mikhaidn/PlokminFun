@@ -219,8 +219,17 @@ input[type='checkbox'] {
 .toolbar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
   margin-bottom: 6px;
+}
+
+.toolbar .sep {
+  align-self: stretch;
+}
+
+#run-cdrom {
+  max-width: 220px;
 }
 
 .sep {

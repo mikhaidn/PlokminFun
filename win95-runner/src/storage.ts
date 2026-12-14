@@ -63,6 +63,34 @@ async function write(dirName: string, name: string, data: Blob | ArrayBuffer): P
   return handle.getFile();
 }
 
+/**
+ * Write a file piece by piece so a multi-hundred-MB conversion never sits in
+ * memory whole (except in the no-OPFS fallback, which is memory by definition).
+ */
+async function writeChunks(
+  dirName: string,
+  name: string,
+  produce: (write: (chunk: Uint8Array<ArrayBuffer>) => Promise<void>) => Promise<void>
+): Promise<File> {
+  if (!(await opfsSupported())) {
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    await produce(async (chunk) => void parts.push(chunk.slice()));
+    const file = new File(parts, name);
+    memory.set(`${dirName}/${name}`, file);
+    return file;
+  }
+  const handle = await (await dir(dirName)).getFileHandle(name, { create: true });
+  const writable = await handle.createWritable();
+  try {
+    await produce((chunk) => writable.write(chunk));
+    await writable.close();
+  } catch (err) {
+    await writable.abort().catch(() => {});
+    throw err;
+  }
+  return handle.getFile();
+}
+
 async function read(dirName: string, name: string): Promise<File | null> {
   if (!(await opfsSupported())) return memory.get(`${dirName}/${name}`) ?? null;
   try {
@@ -94,6 +122,10 @@ export async function listImages(): Promise<StoredImage[]> {
 
 export const saveImage = (name: string, data: Blob | ArrayBuffer) => write(MEDIA_DIR, name, data);
 export const getImage = (name: string) => read(MEDIA_DIR, name);
+export const saveImageChunks = (
+  name: string,
+  produce: (write: (chunk: Uint8Array<ArrayBuffer>) => Promise<void>) => Promise<void>
+) => writeChunks(MEDIA_DIR, name, produce);
 
 export async function deleteImage(name: string): Promise<void> {
   if (!(await opfsSupported())) {

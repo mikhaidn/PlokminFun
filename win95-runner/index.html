@@ -41,9 +41,10 @@
               <input id="add-image" type="file" multiple hidden />
             </label>
             <select id="blank-size" aria-label="Blank disk size">
-              <option value="256">256 MB</option>
-              <option value="512" selected>512 MB</option>
-              <option value="1024">1 GB</option>
+              <option value="win95" selected>504 MB, formatted for Windows 95</option>
+              <option value="256">256 MB, unformatted</option>
+              <option value="512">512 MB, unformatted</option>
+              <option value="1024">1 GB, unformatted</option>
             </select>
             <button id="new-disk" class="btn">New blank disk</button>
           </div>
@@ -85,9 +86,17 @@
               boot from hard disk.
             </li>
             <li>
-              <b>Installing from CD:</b> most Windows 95 CDs aren't bootable. Put a Windows 95/98
-              boot floppy in A:, your <code>.iso</code> in D:, and a blank disk in C:. Run
-              <code>fdisk</code> + <code>format c:</code>, then <code>d:\setup</code>.
+              <b>Installing from CD:</b> put your Windows 95 <code>.iso</code> in D: and a
+              <b>504 MB, formatted for Windows 95</b> disk in C:, then Power on (Boot from: Auto).
+              Bootable (OSR2) CDs start setup directly; for retail CDs that don't boot, add a
+              Windows 95/98 boot floppy in A: and run <code>d:\setup</code>. No fdisk or format
+              needed. <b>Save disk</b> when setup finishes.
+            </li>
+            <li>
+              <b>CD games:</b> add the game's <code>.bin</code> or <code>.iso</code>. Raw
+              <code>.bin</code> rips are converted to <code>.iso</code> automatically (no
+              <code>.cue</code> needed; CD-audio tracks are dropped). Boot from hard disk and swap
+              discs any time with the <b>💿 D:</b> picker in the toolbar.
             </li>
             <li>
               Changes to C: live in memory — use <b>Save disk</b> to keep them in browser storage,
@@ -110,7 +119,15 @@
           <button id="cad" class="btn">Ctrl+Alt+Del</button>
           <button id="fullscreen" class="btn">⛶ Full screen</button>
           <button id="eject-fda" class="btn">Eject A:</button>
-          <button id="eject-cdrom" class="btn">Eject D:</button>
+          <span class="sep"></span>
+          <label for="run-cdrom" title="Swap the CD while running, like opening the tray"
+            >💿 D:</label
+          >
+          <select id="run-cdrom" aria-label="CD in drive D:"></select>
+          <label class="btn" title="Add a new .iso or .bin to the library and insert it">
+            Add CD…
+            <input id="run-add-cdrom" type="file" hidden />
+          </label>
           <span class="sep"></span>
           <button id="save-disk" class="btn">💾 Save disk</button>
           <button id="download-disk" class="btn">⬇ Download disk</button>

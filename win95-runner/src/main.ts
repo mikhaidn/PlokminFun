@@ -6,7 +6,6 @@ import {
   MEMORY_CHOICES,
   buildV86Options,
   createBlankDisk,
-  detectDriveKind,
   formatBytes,
   validateMedia,
   type BootOrderKey,
@@ -14,6 +13,8 @@ import {
   type MachineSettings,
   type Media,
 } from './config';
+import { createWin95Disk } from './fatdisk';
+import { HEADER_BYTES, classifyImage, convertRawCd, isoName } from './cdimage';
 import {
   deleteImage,
   getImage,
@@ -22,6 +23,7 @@ import {
   opfsSupported,
   requestPersistence,
   saveImage,
+  saveImageChunks,
   saveState,
   type StoredImage,
 } from './storage';
@@ -79,6 +81,8 @@ function renderLibrary() {
     select.value = prefs.slots[kind];
   }
 
+  renderRunCdrom();
+
   const list = $('library');
   list.replaceChildren(
     ...library.map((img) => {
@@ -105,27 +109,59 @@ async function refreshLibrary() {
   renderLibrary();
 }
 
+/**
+ * Copy a picked file into the library, converting raw CD rips (.bin with
+ * 2352-byte sectors) to ISO on the way. Returns the stored name and drive.
+ */
+async function importFile(
+  file: File,
+  status: (msg: string) => void
+): Promise<{ name: string; kind: DriveKind }> {
+  const header = new Uint8Array(await file.slice(0, HEADER_BYTES).arrayBuffer());
+  const { kind, rawDataOffset } = classifyImage(file.name, file.size, header);
+  if (!rawDataOffset) {
+    status(`Copying ${file.name} (${formatBytes(file.size)})…`);
+    await saveImage(file.name, file);
+    return { name: file.name, kind };
+  }
+  const name = isoName(file.name);
+  status(`Converting ${file.name} to ${name}…`);
+  await saveImageChunks(name, (write) =>
+    convertRawCd(file, rawDataOffset, write, (p) =>
+      status(`Converting ${file.name} to ${name}… ${Math.round(p * 100)}%`)
+    ).then(() => undefined)
+  );
+  return { name, kind };
+}
+
 async function addFiles(files: FileList) {
+  const notes: string[] = [];
   for (const file of Array.from(files)) {
-    setSetupStatus(`Copying ${file.name} (${formatBytes(file.size)})…`);
+    if (/\.cue$/i.test(file.name)) {
+      notes.push(`${file.name} skipped: add the .bin instead (no .cue needed).`);
+      continue;
+    }
     try {
-      await saveImage(file.name, file);
-      prefs.slots[detectDriveKind(file.name, file.size)] = file.name;
+      const { name, kind } = await importFile(file, setSetupStatus);
+      prefs.slots[kind] = name;
+      if (name !== file.name) notes.push(`${file.name} converted to ${name} for the CD-ROM.`);
     } catch (err) {
       setSetupStatus(`Couldn't store ${file.name}: ${(err as Error).message}`);
       return;
     }
   }
-  setSetupStatus('');
+  setSetupStatus(notes.join(' '));
   await refreshLibrary();
 }
 
-async function addBlankDisk(sizeMB: number) {
-  let name = `blank-${sizeMB}MB.img`;
-  for (let n = 2; library.some((i) => i.name === name); n++) name = `blank-${sizeMB}MB-${n}.img`;
+/** `size` is a megabyte count for a raw blank disk, or 'win95' for the pre-formatted one. */
+async function addBlankDisk(size: string) {
+  const base = size === 'win95' ? 'win95-c-504MB' : `blank-${size}MB`;
+  let name = `${base}.img`;
+  for (let n = 2; library.some((i) => i.name === name); n++) name = `${base}-${n}.img`;
   setSetupStatus(`Creating ${name}…`);
   try {
-    await saveImage(name, createBlankDisk(sizeMB));
+    await saveImage(name, size === 'win95' ? createWin95Disk() : createBlankDisk(Number(size)));
     prefs.slots.hda = name;
     setSetupStatus('');
   } catch (err) {
@@ -167,6 +203,56 @@ function initSettings() {
 
 // ---------- Machine ----------
 
+/** The disc currently in the running machine's D: drive ('' = empty). */
+let runCdrom = '';
+
+function renderRunCdrom() {
+  const select = $<HTMLSelectElement>('run-cdrom');
+  select.replaceChildren(new Option('(empty)', ''));
+  for (const img of library) select.add(new Option(img.name, img.name));
+  select.value = library.some((i) => i.name === runCdrom) ? runCdrom : '';
+}
+
+/** Swap the disc in D: while the machine runs, like opening the tray. */
+async function changeCdrom(name: string) {
+  if (!emulator) return;
+  try {
+    if (!name) {
+      emulator.eject_cdrom();
+    } else {
+      const file = await getImage(name);
+      if (!file) throw new Error('image not found');
+      await emulator.set_cdrom({ buffer: file } as unknown as Parameters<V86['set_cdrom']>[0]);
+    }
+    runCdrom = name;
+    // Remember it for next power-on too, e.g. the game disc after installing Windows.
+    prefs.slots.cdrom = name;
+    savePrefs();
+    setRunStatus(name ? `Inserted ${name} in D:` : 'Ejected D:');
+  } catch (err) {
+    setRunStatus(`Couldn't change CD: ${(err as Error).message}`);
+  }
+  renderRunCdrom();
+}
+
+async function addRunCdrom(file: File) {
+  try {
+    const { name, kind } = await importFile(file, setRunStatus);
+    library = await listImages();
+    if (
+      kind !== 'cdrom' &&
+      !confirm(`${name} doesn't look like a CD image. Insert it in D: anyway?`)
+    ) {
+      renderRunCdrom();
+      setRunStatus(`${name} added to the library`);
+      return;
+    }
+    await changeCdrom(name);
+  } catch (err) {
+    setRunStatus(`Couldn't add ${file.name}: ${(err as Error).message}`);
+  }
+}
+
 function setRunStatus(msg: string) {
   $('run-status').textContent = msg;
 }
@@ -206,7 +292,8 @@ async function powerOn() {
   $('machine').hidden = false;
   for (const id of ['save-disk', 'download-disk']) $<HTMLButtonElement>(id).disabled = !hdaBuffer;
   $<HTMLButtonElement>('eject-fda').disabled = !media.fda;
-  $<HTMLButtonElement>('eject-cdrom').disabled = !media.cdrom;
+  runCdrom = media.cdrom ? prefs.slots.cdrom : '';
+  renderRunCdrom();
   $<HTMLButtonElement>('load-state').disabled = !(await getState(stateSlot()));
 
   const options = buildV86Options(prefs.settings, media, {
@@ -343,9 +430,13 @@ function initMachineControls() {
     emulator?.eject_fda();
     (e.target as HTMLButtonElement).disabled = true;
   });
-  $('eject-cdrom').addEventListener('click', (e) => {
-    emulator?.eject_cdrom();
-    (e.target as HTMLButtonElement).disabled = true;
+  $<HTMLSelectElement>('run-cdrom').addEventListener('change', (e) => {
+    void changeCdrom((e.target as HTMLSelectElement).value);
+  });
+  $<HTMLInputElement>('run-add-cdrom').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) void addRunCdrom(file).finally(() => (input.value = ''));
   });
   $('save-disk').addEventListener('click', () => void saveDisk());
   $('download-disk').addEventListener('click', downloadDisk);
@@ -378,7 +469,7 @@ async function init() {
     if (input.files?.length) void addFiles(input.files).finally(() => (input.value = ''));
   });
   $('new-disk').addEventListener('click', () =>
-    addBlankDisk(Number($<HTMLSelectElement>('blank-size').value))
+    addBlankDisk($<HTMLSelectElement>('blank-size').value)
   );
   $('boot').addEventListener('click', () => void powerOn());
 
