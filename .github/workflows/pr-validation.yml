@@ -1,14 +1,20 @@
 name: PR Validation
 
+# PRs only: pushes to main are already built and site-checked by deploy.yml,
+# and this same suite ran on the PR before merge.
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+
+# A new push to a PR supersedes its in-flight run.
+concurrency:
+  group: pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
