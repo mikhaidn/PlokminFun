@@ -22,6 +22,17 @@
 
 ## ✅ Recently Completed
 
+### Week of 2026-12-14
+
+**Retro PC — x86 image runner PWA 🖥️** (`win95-runner/`, slug `win95`)
+
+- [x] Boot user-supplied Windows 95 / DOS ISO, hard disk and floppy images via v86 (WASM)
+- [x] OPFS image library (survives reloads), save/download hard disk, save/load machine state, blank disks
+- [x] Offline PWA: wasm core + BIOS precached
+- [x] Unit tests for config logic; verified end-to-end in Chromium (floppy + HDD boot, state save/restore, persistence across reload)
+- Limitations: disks held in memory, no networking, no mobile keyboard — see `win95-runner/README.md`
+
+
 ### Week of 2026-09-08
 
 **Peer Doc — WebRTC collaborative text PoC 🔗** (`peer-doc/`)
