@@ -12,7 +12,8 @@
     "pet-care",
     "light-vod-editor",
     "js-repl",
-    "peer-doc"
+    "peer-doc",
+    "win95-runner"
   ],
   "scripts": {
     "build:shared": "npm run build -w shared",
@@ -52,7 +53,8 @@
     "dev:js-repl": "npm run dev -w js-repl",
     "check:site": "node scripts/site/check-site.mjs",
     "build:site": "node scripts/site/build-site.mjs",
-    "dev:peer-doc": "npm run dev -w peer-doc"
+    "dev:peer-doc": "npm run dev -w peer-doc",
+    "dev:win95": "npm run dev -w win95-runner"
   },
   "dependencies": {
     "react": "^18.2.0",
