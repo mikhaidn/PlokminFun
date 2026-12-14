@@ -6,7 +6,12 @@
  * Geometry is 1024 cylinders × 16 heads × 63 sectors (504 MB): the largest
  * disk plain BIOS CHS addressing reaches, which Win95's real-mode setup
  * phase and boot loader depend on. v86 derives its geometry from the
- * partition table we write, so the BIOS reports exactly this layout.
+ * partition table we write, so the BIOS reports this layout.
+ *
+ * The BIOS (SeaBIOS) reports one cylinder fewer than the disk has through
+ * INT 13h AH=08h, and DOS sizes the drive from that. Like DOS fdisk, the
+ * partition therefore stops before the last cylinder; otherwise ScanDisk
+ * flags the volume as running past the end of the drive.
  */
 
 const SECTOR = 512;
@@ -22,6 +27,8 @@ const MBR_CODE =
 
 export interface Fat16Layout {
   totalSectors: number;
+  /** Cylinders the BIOS reports to DOS: one fewer than the disk has. */
+  biosCylinders: number;
   partitionSectors: number;
   sectorsPerCluster: number;
   reservedSectors: number;
@@ -33,7 +40,8 @@ export interface Fat16Layout {
 /** FAT16 parameters for a partition, using Microsoft's cluster-size table and FAT-size formula. */
 export function fat16Layout(cylinders: number): Fat16Layout {
   const totalSectors = cylinders * HEADS * SECTORS_PER_TRACK;
-  const partitionSectors = totalSectors - PARTITION_START;
+  const biosCylinders = cylinders - 1;
+  const partitionSectors = biosCylinders * HEADS * SECTORS_PER_TRACK - PARTITION_START;
   const mb = (partitionSectors * SECTOR) / (1024 * 1024);
   const sectorsPerCluster = mb <= 128 ? 4 : mb <= 256 ? 8 : mb <= 512 ? 16 : 32;
   const reservedSectors = 1;
@@ -45,6 +53,7 @@ export function fat16Layout(cylinders: number): Fat16Layout {
   const dataSectors = partitionSectors - reservedSectors - 2 * fatSectors - rootSectors;
   return {
     totalSectors,
+    biosCylinders,
     partitionSectors,
     sectorsPerCluster,
     reservedSectors,
@@ -83,7 +92,7 @@ export function createWin95Disk(
   disk[entry] = 0x80; // active
   disk.set(chs(PARTITION_START), entry + 1);
   disk[entry + 4] = 0x06; // FAT16 (>= 32 MB), CHS-addressed: readable by Win95 RTM too
-  disk.set(chs(layout.totalSectors - 1), entry + 5);
+  disk.set(chs(PARTITION_START + layout.partitionSectors - 1), entry + 5);
   view.setUint32(entry + 8, PARTITION_START, true);
   view.setUint32(entry + 12, layout.partitionSectors, true);
   view.setUint16(510, 0xaa55, true);

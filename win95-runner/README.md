@@ -22,7 +22,8 @@ Live: `/PlokminFun/win95/` · Dev: `npm run dev:win95`
   in place. *Save disk* writes it back to OPFS; *Download disk* exports it. The app
   warns on power-off/unload if the guest wrote to C: since the last save.
 - **Save/Load state:** full machine snapshot to OPFS, keyed by drives + RAM.
-- **Win95-ready disk** (504 MB, default): already partitioned and FAT16-formatted
+- **Win95-ready disk** (504 MB, default): already partitioned (ending on the last cylinder the
+  BIOS reports, as fdisk would) and FAT16-formatted
   (`src/fatdisk.ts`, MBR source in `src/mbr.asm`), so Win95 Setup installs without fdisk/format.
   Its boot sector hands back to the BIOS until Windows is installed, so *Auto* boot order
   falls through to the setup CD.
